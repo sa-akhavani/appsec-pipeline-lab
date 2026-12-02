@@ -1,0 +1,17 @@
+rules:
+  - id: angular-bypass-sanitizer
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      bypassSecurityTrust$KIND() disables Angular's sanitizer for this value. If any part of it
+      comes from the URL, the API or another user, this is DOM or stored XSS.
+    metadata:
+      cwe: "CWE-79: Cross-site Scripting"
+      confidence: LOW   # a search rule: every hit needs a human to check where the value comes from
+    patterns:
+      - pattern: $SAN.$METHOD($VALUE)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^bypassSecurityTrust(?<KIND>Html|Script|Style|Url|ResourceUrl)$
+      # A string literal is a deliberate, reviewed choice, not a vulnerability.
+      - pattern-not: $SAN.$METHOD("...")

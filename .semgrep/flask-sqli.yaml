@@ -1,0 +1,30 @@
+rules:
+  - id: flask-sqli
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request data reaches a SQL string ($SINK). Use a parameterized query:
+      conn.execute("... WHERE name = ?", (value,)).
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      confidence: HIGH
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ATTR
+          - pattern: flask.request.$ATTR.get(...)
+          - pattern: flask.request.$ATTR[...]
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CONN.execute($SQL, ...)
+              - pattern: $CONN.executemany($SQL, ...)
+              - pattern: $CONN.executescript($SQL)
+              # Our internal wrapper. Open-source Semgrep is intraprocedural: it can't see that
+              # db.run_raw() calls execute() in another file, so we declare the wrapper a sink.
+              - pattern: db.run_raw($SQL)
+          - focus-metavariable: $SQL

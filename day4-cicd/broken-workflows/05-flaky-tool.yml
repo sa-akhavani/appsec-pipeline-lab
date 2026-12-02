@@ -1,0 +1,14 @@
+# Symptom: fails about once a week with "curl: (22) The requested URL returned error: 429", and once
+# it silently installed a different version than everyone else.
+name: broken-05
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: curl -sSfL https://raw.githubusercontent.com/some-org/some-scanner/main/install.sh | sh
+      - run: some-scanner --path .

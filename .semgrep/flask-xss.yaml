@@ -1,0 +1,32 @@
+rules:
+  - id: flask-reflected-xss
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request data is returned as HTML without escaping. Render a template (autoescaped) or wrap
+      the value in markupsafe.escape().
+    metadata:
+      cwe: "CWE-79: Cross-site Scripting"
+      confidence: MEDIUM
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ATTR
+          - pattern: flask.request.$ATTR.get(...)
+          - pattern: flask.request.$ATTR[...]
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: markupsafe.escape(...)
+          - pattern: flask.escape(...)
+          - pattern: html.escape(...)
+          - pattern: flask.jsonify(...)
+          - pattern: flask.render_template(...)  # templates autoescape; |safe is the other rule
+    pattern-sinks:
+      - patterns:
+          # A view's return value becomes the response body (text/html by default).
+          - pattern-inside: |
+              @$APP.$ROUTE(...)
+              def $VIEW(...):
+                ...
+          - pattern: return $BODY
+          - focus-metavariable: $BODY

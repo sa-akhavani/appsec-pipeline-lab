@@ -1,0 +1,8 @@
+<!doctype html>
+<title>Leaderboard</title>
+<h1>Leaderboard</h1>
+<form action="/search"><input name="q" placeholder="search players"><button>Search</button></form>
+<ol>
+{% for p in players %}<li>{{ p.name }}: {{ p.score }}</li>{% endfor %}
+</ol>
+<p><a href="/player/1">player 1</a> · <a href="/player/2">player 2</a> · <a href="/greet?name=you">greet</a> · <a href="/api/player?name=alice">api</a></p>

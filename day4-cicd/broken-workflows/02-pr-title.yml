@@ -1,0 +1,12 @@
+# Symptom: works perfectly. That's the problem. Open a PR titled:  x"; echo "pwned  and read the log.
+name: broken-02
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Thanks for the PR: ${{ github.event.pull_request.title }}"

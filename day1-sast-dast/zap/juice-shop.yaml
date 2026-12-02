@@ -1,0 +1,35 @@
+# Juice Shop is an Angular single-page app: the classic spider sees almost none of its API.
+# So we seed the two API calls we care about with a `requestor` job, then active-scan only those.
+env:
+  contexts:
+    - name: juice
+      urls: ["http://juice-shop:3000/"]
+      includePaths: ["http://juice-shop:3000/rest/.*"]
+  parameters:
+    failOnError: true
+    progressToStdout: true
+
+jobs:
+  - type: requestor
+    requests:
+      - url: http://juice-shop:3000/rest/products/search?q=apple
+        method: GET
+      - url: http://juice-shop:3000/rest/user/login
+        method: POST
+        httpVersion: HTTP/1.1
+        headers: ["Content-Type: application/json"]
+        data: '{"email":"someone@juice-sh.op","password":"wrong"}'
+  - type: passiveScan-wait
+    parameters: {maxDuration: 1}
+  - type: activeScan
+    parameters: {context: juice, maxRuleDurationInMins: 3, maxScanDurationInMins: 10}
+    policyDefinition:
+      defaultStrength: medium
+      defaultThreshold: "off"
+      rules:
+        - {id: 40018, name: "SQL Injection", threshold: medium, strength: medium}
+        - {id: 40012, name: "Cross Site Scripting (Reflected)", threshold: medium}
+  - type: report
+    parameters: {template: traditional-html, reportDir: /zap/wrk/out, reportFile: juice-shop.html}
+  - type: report
+    parameters: {template: traditional-json, reportDir: /zap/wrk/out, reportFile: juice-shop.json}

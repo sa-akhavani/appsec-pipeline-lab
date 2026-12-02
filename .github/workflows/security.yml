@@ -1,0 +1,230 @@
+# The security pipeline for app/. Every scanner runs in parallel and uploads SARIF; the gate job
+# reads all of it, writes one summary and decides pass or fail.
+#
+#   Repo variable SECURITY_GATE_MODE = monitor (default) | enforce
+#   monitor: findings are reported, only a scanner that crashed or was skipped fails the run.
+#   enforce: also fails on blocking findings (see day4-cicd/scripts/gate.py).
+#
+# Actions are pinned to version tags so this file is readable. Day 4's first exercise is running
+# zizmor on it and pinning every action to a commit SHA.
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"   # weekly full scan: new advisories land on old code
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: Unit tests (in the same Python the image uses)
+        run: |
+          docker run --rm -v "$PWD/app:/src:ro" python:3.12-slim sh -c \
+            "cp -r /src /app && cd /app && pip install -q --root-user-action=ignore -r requirements.txt -r requirements-dev.txt && python -m pytest -q -p no:warnings tests"
+
+  secrets:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, security-events: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0, persist-credentials: false}   # full history: deleted secrets are still in it
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --no-banner \
+            --report-format sarif --report-path /repo/gitleaks.sarif --exit-code 0
+      - uses: github/codeql-action/upload-sarif@v4
+        with: {sarif_file: gitleaks.sarif, category: gitleaks}
+      - uses: actions/upload-artifact@v7
+        with: {name: sarif-gitleaks, path: gitleaks.sarif}
+
+  semgrep:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, security-events: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Rule tests (a rule edit that breaks its own tests fails here, before it scans anything)
+        run: docker run --rm -v "$PWD:/src" -w /src/.semgrep semgrep/semgrep:1.187.0 semgrep --test --metrics=off .
+      - name: semgrep (diff-aware on pull requests)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}   # via env, never ${{ }} inside run: (script injection)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e BASE semgrep/semgrep:1.187.0 sh -c '
+            git config --global --add safe.directory /src
+            set -- --config .semgrep --config p/default --metrics=off --sarif -o semgrep.sarif
+            if [ -n "$BASE" ]; then semgrep scan "$@" --baseline-commit "$BASE"; else semgrep scan "$@"; fi'
+      - uses: github/codeql-action/upload-sarif@v4
+        with: {sarif_file: semgrep.sarif, category: semgrep}
+      - uses: actions/upload-artifact@v7
+        with: {name: sarif-semgrep, path: semgrep.sarif}
+
+  codeql:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, security-events: write, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]   # actions = the workflows themselves
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+          # Python also gets day 1's query, which models Flask's @app.get/@app.post routes.
+          queries: security-extended${{ matrix.language == 'python' && ',./day1-sast-dast/codeql/ReflectedXssFlask2.ql' || '' }}
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+          output: sarif-out
+      - uses: actions/upload-artifact@v7
+        with: {name: "sarif-codeql-${{ matrix.language }}", path: sarif-out}
+
+  sca:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, security-events: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: trivy (dependencies)
+        run: |
+          docker run --rm -v "$PWD:/src" aquasec/trivy:0.76.2 fs --scanners vuln \
+            --format sarif -o /src/trivy-fs.sarif /src/app
+      - uses: github/codeql-action/upload-sarif@v4
+        with: {sarif_file: trivy-fs.sarif, category: trivy-fs}
+      - uses: actions/upload-artifact@v7
+        with: {name: sarif-trivy-fs, path: trivy-fs.sarif}
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/dependency-review-action@v5   # only what this PR adds or changes
+        with: {fail-on-severity: high}
+
+  image:
+    needs: [tests]
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, security-events: write, packages: write, id-token: write, attestations: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: app
+          load: true
+          tags: leaderboard:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: trivy (image) and SBOM
+        run: |
+          trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:0.76.2 "$@"; }
+          trivy image --format sarif -o /out/trivy-image.sarif leaderboard:ci
+          trivy image --format cyclonedx -o /out/sbom.cdx.json leaderboard:ci
+      - uses: github/codeql-action/upload-sarif@v4
+        with: {sarif_file: trivy-image.sarif, category: trivy-image}
+      - uses: actions/upload-artifact@v7
+        with: {name: sarif-trivy-image, path: trivy-image.sarif}
+      - name: Save the image for the DAST job
+        run: docker save leaderboard:ci | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          retention-days: 3
+          path: |
+            image.tar.gz
+            sbom.cdx.json
+
+      # main only: push the exact image we scanned (same bytes, same digest), then attest it.
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="$(echo "ghcr.io/$GITHUB_REPOSITORY/leaderboard" | tr '[:upper:]' '[:lower:]')"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag leaderboard:ci "$image:$GITHUB_SHA"
+          docker push -q "$image:$GITHUB_SHA"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$image:$GITHUB_SHA" | cut -d@ -f2)"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v4
+        if: steps.push.outcome == 'success'
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/attest-sbom@v4
+        if: steps.push.outcome == 'success'
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.cdx.json
+          push-to-registry: true
+
+  dast:
+    needs: [image]
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {name: image}
+      - name: Start the app we just built
+        run: |
+          gunzip -c image.tar.gz | docker load
+          docker network create ci
+          docker run -d --name leaderboard --network ci leaderboard:ci
+          for _ in $(seq 1 30); do
+            docker exec leaderboard python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')" && break
+            sleep 1
+          done
+      - name: ZAP (day 1's plan, unchanged)
+        run: |
+          mkdir -p day1-sast-dast/zap/out && chmod -R a+rwX day1-sast-dast/zap
+          docker run --rm --network ci -v "$PWD/day1-sast-dast/zap:/zap/wrk" zaproxy/zap-stable:2.17.1 \
+            zap.sh -cmd -Xmx1g -autorun /zap/wrk/leaderboard.yaml
+      - uses: actions/upload-artifact@v7
+        with: {name: sarif-zap, path: day1-sast-dast/zap/out/leaderboard.json}   # not SARIF, but the gate reads it
+      - uses: actions/upload-artifact@v7
+        with: {name: zap-report, path: day1-sast-dast/zap/out/leaderboard.html}
+
+  gate:
+    needs: [tests, secrets, semgrep, codeql, sca, image, dast]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {pattern: sarif-*, path: results, merge-multiple: true}
+      - name: Gate
+        env:
+          MODE: ${{ vars.SECURITY_GATE_MODE || 'monitor' }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 day4-cicd/scripts/gate.py results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: metrics, path: metrics.json}

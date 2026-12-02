@@ -1,0 +1,7 @@
+# Pinned to old versions on purpose: day 2 triages what SCA reports here.
+flask==2.2.2
+werkzeug==2.2.2
+jinja2==3.1.2
+markupsafe==2.1.1
+pyyaml==5.3.1
+requests==2.25.0

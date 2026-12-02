@@ -1,0 +1,15 @@
+# Symptom: the scan step passes, then upload fails with "Resource not accessible by integration".
+name: broken-01
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    container: {image: semgrep/semgrep}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: semgrep scan --metrics=off --config .semgrep --sarif -o out.sarif app || true
+      - uses: github/codeql-action/upload-sarif@v4
+        with: {sarif_file: out.sarif}

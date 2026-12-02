@@ -1,0 +1,25 @@
+#!/bin/sh
+# Blocks a commit whose staged changes contain a secret. Enable it once per clone:
+#   git config core.hooksPath .githooks
+# It's a convenience for developers, not a control: anyone can skip it (git commit --no-verify),
+# so CI and push protection still have to catch what gets past it.
+#
+# Scans the staged version of each file (not the working tree) with TruffleHog. Verification is off
+# on purpose: a hook shouldn't send candidate keys to AWS/GitHub/Slack on every commit, and it keeps
+# the hook fast and offline. Every candidate blocks; verification belongs in CI.
+files=$(git diff --cached --name-only --diff-filter=ACM -z | tr '\0' '\n')
+[ -z "$files" ] && exit 0
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+git diff --cached --name-only --diff-filter=ACM -z | xargs -0 git checkout-index --prefix="$tmp/" --
+
+if command -v trufflehog >/dev/null 2>&1; then
+  trufflehog filesystem "$tmp" --no-verification --fail --no-update
+elif command -v docker >/dev/null 2>&1; then
+  docker run --rm -v "$tmp:/scan:ro" trufflesecurity/trufflehog:latest \
+    filesystem /scan --no-verification --fail --no-update
+else
+  echo "pre-commit: neither trufflehog nor docker found; skipping the secret scan" >&2
+  exit 0
+fi

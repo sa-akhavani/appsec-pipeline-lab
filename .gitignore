@@ -1,0 +1,13 @@
+# Old labs, kept locally only
+archive/
+# Scan targets you clone (Juice Shop)
+targets/
+__pycache__/
+*.pyc
+.venv/
+out/
+*.sarif
+metrics.json
+app/leaderboard.db
+day1-sast-dast/codeql/.codeql/
+node_modules/

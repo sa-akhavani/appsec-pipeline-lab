@@ -1,0 +1,16 @@
+# Symptom: required check "security" is always green, and nobody has seen it find anything in months.
+name: broken-03
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  security:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: {image: semgrep/semgrep}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: semgrep scan --metrics=off --config .semgrep --error app

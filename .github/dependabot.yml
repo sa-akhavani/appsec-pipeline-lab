@@ -1,0 +1,8 @@
+# Keeps pinned action SHAs current once you've pinned them (day 4, part E). Only GitHub Actions:
+# app/requirements.txt is vulnerable on purpose, and Dependabot would open a PR for every pin.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}   # don't take a release until it has been public for a week

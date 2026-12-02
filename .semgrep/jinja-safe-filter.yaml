@@ -1,0 +1,12 @@
+rules:
+  - id: jinja-safe-filter
+    languages: [generic]
+    paths:
+      include: ["*.html", "*.j2", "*.jinja"]
+    severity: WARNING
+    message: >-
+      `|safe` turns off Jinja2 autoescaping. If this value can contain user input it's stored or
+      reflected XSS. Sanitize on the way in (an HTML allowlist like nh3) or drop |safe.
+    metadata:
+      cwe: "CWE-79: Cross-site Scripting"
+    pattern: "{{ ... | safe }}"

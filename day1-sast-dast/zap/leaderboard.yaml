@@ -1,0 +1,33 @@
+# ZAP automation framework plan: spider our app, passive scan, then a SHORT active scan limited to
+# SQL injection and XSS so it finishes in a few minutes.
+env:
+  contexts:
+    - name: leaderboard
+      urls: ["http://leaderboard:8080/"]
+      includePaths: ["http://leaderboard:8080.*"]
+  parameters:
+    failOnError: true
+    progressToStdout: true
+
+jobs:
+  - type: spider
+    parameters: {context: leaderboard, maxDuration: 2, postForm: true}   # postForm: submit POST forms too
+  - type: passiveScan-wait
+    parameters: {maxDuration: 2}
+  - type: activeScan
+    parameters: {context: leaderboard, maxRuleDurationInMins: 2, maxScanDurationInMins: 10}
+    policyDefinition:
+      defaultStrength: medium
+      defaultThreshold: "off"        # every rule off...
+      rules:                          # ...except these
+        - {id: 40018, name: "SQL Injection", threshold: medium, strength: medium}
+        - {id: 40012, name: "Cross Site Scripting (Reflected)", threshold: medium}
+        # 40016 plants markers and 40017 finds where they come back; 40014 depends on both. ZAP 2.17
+        # ran them even when this list omitted them (checked), but listing them makes it explicit.
+        - {id: 40016, name: "Cross Site Scripting (Persistent) - Prime", threshold: medium}
+        - {id: 40017, name: "Cross Site Scripting (Persistent) - Spider", threshold: medium}
+        - {id: 40014, name: "Cross Site Scripting (Persistent)", threshold: medium}
+  - type: report
+    parameters: {template: traditional-html, reportDir: /zap/wrk/out, reportFile: leaderboard.html}
+  - type: report
+    parameters: {template: traditional-json, reportDir: /zap/wrk/out, reportFile: leaderboard.json}

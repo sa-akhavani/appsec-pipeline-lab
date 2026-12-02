@@ -1,0 +1,7 @@
+<!doctype html>
+<title>{{ p.name }}</title>
+<h1>{{ p.name }}</h1>
+<p>Score: {{ p.score }}</p>
+{# VULN: |safe turns off autoescaping, so a bio containing <script> runs in every visitor's browser. #}
+<div class="bio">{{ p.bio | safe }}</div>
+<form method="post" action="/player/{{ p.id }}/bio"><textarea name="bio"></textarea><button>Update bio</button></form>

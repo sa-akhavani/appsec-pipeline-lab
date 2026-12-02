@@ -1,0 +1,10 @@
+name: prep codeql config
+# Lab material is vulnerable on purpose; the code under test is app/.
+paths-ignore:
+  - .semgrep
+  - day1-sast-dast
+  - day2-supply-chain-secrets
+  - day3-containers
+  - day4-cicd/broken-workflows
+  - day5-llm-fuzzing
+  - app/tests

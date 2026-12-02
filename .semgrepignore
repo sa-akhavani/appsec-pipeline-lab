@@ -1,0 +1,10 @@
+# Paths the pipeline's Semgrep job skips. These hold rule tests and lab material that is
+# vulnerable on purpose; the code under test is app/.
+.semgrep/
+day1-sast-dast/
+day2-supply-chain-secrets/
+day3-containers/
+day4-cicd/broken-workflows/
+day5-llm-fuzzing/
+archive/
+app/tests/

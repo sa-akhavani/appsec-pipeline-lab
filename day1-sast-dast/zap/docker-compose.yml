@@ -1,0 +1,14 @@
+# Targets and scanner on one private network. Ports bind to 127.0.0.1 only: these apps are vulnerable.
+#   docker compose up -d --build leaderboard juice-shop
+#   docker compose run --rm zap zap.sh -cmd -autorun /zap/wrk/leaderboard.yaml
+services:
+  leaderboard:
+    build: ../../app
+    ports: ["127.0.0.1:8080:8080"]
+  juice-shop:
+    image: bkimminich/juice-shop:v20.5.0
+    ports: ["127.0.0.1:3000:3000"]
+  zap:
+    image: zaproxy/zap-stable:2.17.1
+    volumes: ["./:/zap/wrk:rw"]
+    profiles: [tools]          # not started by `up`; run it with `docker compose run`

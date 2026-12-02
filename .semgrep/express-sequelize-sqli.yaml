@@ -1,0 +1,30 @@
+rules:
+  - id: express-sequelize-sqli
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request data is interpolated into a raw Sequelize query. Use bind parameters:
+      sequelize.query('... WHERE email = $email', { bind: { email } }) or the model API.
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      confidence: HIGH
+    pattern-sources:
+      # Assumes the Express convention of naming the request `req`. Say so when you present it:
+      # it's the rule's main known false-negative risk.
+      - pattern-either:
+          - pattern: req.body
+          - pattern: req.query
+          - pattern: req.params
+          - pattern: req.headers
+          - pattern: req.cookies
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.sequelize.query($SQL, ...)
+              - pattern: sequelize.query($SQL, ...)
+          - focus-metavariable: $SQL
